@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<section class="card"><h2>Login</h2>
+<form method="post" class="stack gap">
+  <label>Email <input type="email" name="email" required></label>
+  <label>Password <input type="password" name="password" required></label>
+  <button type="submit">Log in</button>
+</form>
+<div class="small">Or use: <a href="{{ url_for('auth.oauth_login', provider='google') }}">Google</a> · <a href="{{ url_for('auth.oauth_login', provider='github') }}">GitHub</a></div>
+</section>{% endblock %}

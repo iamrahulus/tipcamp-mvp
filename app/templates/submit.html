@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block content %}
+<section class="card"><h2>Share a tip</h2>
+<form method="post" class="stack gap">
+  <label>Title <input type="text" name="title" maxlength="160" required></label>
+  <label>Tip <textarea name="content" rows="6" required></textarea></label>
+  <div class="row gap"><label>Category <input type="text" name="category" placeholder="e.g., Cooking, Travel"></label>
+  <label>Tags <input type="text" name="tags" placeholder="comma-separated"></label></div>
+  <button type="submit">Publish</button></form></section>{% endblock %}

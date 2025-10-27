@@ -1,0 +1,299 @@
+Here’s a drop-in **README.md** you can use on GitHub for the **mvp_postgres_fixed** project. It includes end-to-end setup (Docker + local dev), database migrations (including when `web` isn’t running), OAuth setup, and common troubleshooting.
+
+---
+
+# Tipcamp — Production-lean MVP (Flask + PostgreSQL)
+
+**Stack:** Flask · SQLAlchemy · Flask-Migrate (Alembic) · Flask-Login · Authlib (Google/GitHub OAuth) · Gunicorn · PostgreSQL · Docker Compose
+
+> Tagline: *micro-wisdom that compounds.*
+
+---
+
+## Contents
+
+* [Features](#features)
+* [Prerequisites](#prerequisites)
+* [Quick Start (Docker)](#quick-start-docker)
+
+  * [Initialize / migrate the database](#initialize--migrate-the-database)
+  * [Auto-migrate on boot (recommended)](#auto-migrate-on-boot-recommended)
+* [Local Development (no Docker)](#local-development-no-docker)
+* [OAuth Setup](#oauth-setup)
+* [Project Structure](#project-structure)
+* [Seeding Sample Data (optional)](#seeding-sample-data-optional)
+* [Environment Variables](#environment-variables)
+* [Common Tasks](#common-tasks)
+* [Troubleshooting](#troubleshooting)
+* [Production Notes](#production-notes)
+
+---
+
+## Features
+
+* **Auth:** Email/password + OAuth (Google, GitHub)
+* **Core models:** Users, Tips, Votes (one per user per tip), Comments, Tags (many-to-many)
+* **Ranking:** Top tips in last 24h with time-decayed score
+* **DB:** PostgreSQL via SQLAlchemy; migrations with Flask-Migrate
+* **Runtime:** Gunicorn behind Docker Compose
+* **UX:** Top login/share bar + tagline in header
+
+---
+
+## Prerequisites
+
+* **Docker** and **Docker Compose**
+* (Optional for local dev) **Python 3.11+**, **PostgreSQL 15+**
+
+---
+
+## Quick Start (Docker)
+
+```bash
+# 1) Get the code (this repo) and cd into it
+cp .env.example .env
+
+# 2) Build & start Postgres + app
+docker compose up --build
+```
+
+Visit: [http://localhost:8000](http://localhost:8000)
+
+### Initialize / migrate the database
+
+If you see an “Internal Server Error” like `relation "tip" does not exist`, run the migrations.
+If the `web` service is running:
+
+```bash
+docker compose exec web bash -lc "
+  flask --app app:create_app db init || true
+  flask --app app:create_app db migrate -m 'init' || true
+  flask --app app:create_app db upgrade
+"
+```
+
+If the `web` service is **not** running yet:
+
+```bash
+docker compose up -d db   # ensure database is up
+docker compose run --rm web bash -lc "
+  flask --app app:create_app db init || true
+  flask --app app:create_app db migrate -m 'init' || true
+  flask --app app:create_app db upgrade
+"
+docker compose up -d      # then start everything
+```
+
+### Auto-migrate on boot (recommended)
+
+To avoid forgetting migrations after wiping volumes, edit `docker-compose.yml` and use:
+
+```yaml
+services:
+  web:
+    command: bash -lc "flask --app app:create_app db upgrade && gunicorn 'app:create_app()' -b 0.0.0.0:8000 -w 3"
+```
+
+This applies any pending migrations each time the container starts (no-ops if up-to-date).
+
+---
+
+## Local Development (no Docker)
+
+```bash
+python -m venv .venv
+# macOS/Linux:
+source .venv/bin/activate
+# Windows PowerShell:
+# .venv\Scripts\Activate.ps1
+
+pip install -r requirements.txt
+cp .env.example .env
+
+# Point DATABASE_URL to a local Postgres (e.g.)
+# DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/tipcamp
+
+# First-time DB setup
+flask --app app:create_app db init
+flask --app app:create_app db migrate -m "init"
+flask --app app:create_app db upgrade
+
+# Run
+flask --app app:create_app run --port 8000
+```
+
+Open: [http://localhost:8000](http://localhost:8000)
+
+---
+
+## OAuth Setup
+
+1. Set `SERVER_NAME` in `.env` to `localhost:8000` (or comment it out during local dev).
+2. Create OAuth apps:
+
+   * **Google**: Authorized redirect URI → `http://localhost:8000/auth/callback/google`
+   * **GitHub**: Callback URL → `http://localhost:8000/auth/callback/github`
+3. Copy client IDs/secrets into `.env`:
+
+   ```
+   OAUTH_GOOGLE_CLIENT_ID=xxx
+   OAUTH_GOOGLE_CLIENT_SECRET=xxx
+   OAUTH_GITHUB_CLIENT_ID=xxx
+   OAUTH_GITHUB_CLIENT_SECRET=xxx
+   ```
+4. Rebuild (if using Docker): `docker compose up -d --build`
+
+---
+
+## Project Structure
+
+```
+.
+├─ app/
+│  ├─ __init__.py             # App factory, registers blueprints, OAuth under app context
+│  ├─ config.py               # Loads .env
+│  ├─ extensions.py           # db, migrate, login_manager, oauth instances
+│  ├─ models.py               # User, Tip, Vote, Comment, Tag, TipTag
+│  ├─ auth/
+│  │  └─ routes.py            # email/pw + OAuth (google/github)
+│  ├─ tips/
+│  │  └─ routes.py            # list, submit, detail, vote, comments, ranking
+│  ├─ templates/              # Jinja templates (base, index, submit, tip_detail, auth)
+│  └─ static/                 # styles.css
+├─ Dockerfile
+├─ docker-compose.yml
+├─ requirements.txt
+├─ .env.example
+└─ README.md
+```
+
+---
+
+## Seeding Sample Data (optional)
+
+```bash
+docker compose exec web python - <<'PY'
+from app import create_app
+from app.extensions import db
+from app.models import Tip
+app = create_app()
+with app.app_context():
+    if not Tip.query.first():
+        db.session.add_all([
+            Tip(title="Boil pasta like a pro",
+                content="Salt water well; finish pasta 2m in sauce.",
+                category="Cooking"),
+            Tip(title="Interview STAR notes",
+                content="Keep a STAR doc; tag by skill for quick search.",
+                category="Career"),
+        ])
+        db.session.commit()
+        print("Seeded tips.")
+    else:
+        print("Tips already present.")
+PY
+```
+
+---
+
+## Environment Variables
+
+Copy `.env.example` → `.env` and adjust as needed.
+
+* `SECRET_KEY` — Flask secret key (set a strong random value for prod)
+* `DATABASE_URL` — e.g. `postgresql+psycopg2://postgres:postgres@db:5432/tipcamp`
+* `SERVER_NAME` — (optional) e.g. `localhost:8000` for OAuth in dev
+* `PREFERRED_URL_SCHEME` — `http` (dev) or `https` (prod)
+* `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET`
+* `OAUTH_GITHUB_CLIENT_ID` / `OAUTH_GITHUB_CLIENT_SECRET`
+
+---
+
+## Common Tasks
+
+**Rebuild containers**
+
+```bash
+docker compose build --no-cache web
+docker compose up -d
+```
+
+**Run migrations (any time models change)**
+
+```bash
+docker compose exec web bash -lc "
+  flask --app app:create_app db migrate -m 'change'
+  flask --app app:create_app db upgrade
+"
+```
+
+**Reset the DB (danger: wipes data)**
+
+```bash
+docker compose down -v
+docker compose up --build
+# then run migrations again (see above)
+```
+
+**View logs**
+
+```bash
+docker compose logs -f web
+docker compose logs -f db
+```
+
+---
+
+## Troubleshooting
+
+**`ModuleNotFoundError: No module named 'requests'`**
+Ensure `requests` is in `requirements.txt` (it is in this fixed build). Rebuild:
+
+```bash
+docker compose build --no-cache web && docker compose up -d
+```
+
+**“Working outside of application context” on OAuth**
+This fixed build registers OAuth **inside** the app factory. If you forked an older copy, follow the fix described in the commit/PR or ensure `register_oauth(app)` is called within `create_app()` under `with app.app_context():`.
+
+**`relation "tip" does not exist`**
+Migrations not applied. See [Initialize / migrate the database](#initialize--migrate-the-database).
+Add the auto-migrate boot command to `docker-compose.yml` to prevent regressions.
+
+**`service web is not running`**
+Run migrations via a one-off container:
+
+```bash
+docker compose up -d db
+docker compose run --rm web bash -lc "flask --app app:create_app db upgrade"
+docker compose up -d
+```
+
+**Port 8000 already in use**
+Stop the conflict or change the published port in `docker-compose.yml`:
+
+```yaml
+ports: ["8080:8000"]
+```
+
+Then open [http://localhost:8080](http://localhost:8080).
+
+**OAuth redirect mismatch**
+Ensure your provider console has:
+
+* Google redirect URI → `http://localhost:8000/auth/callback/google`
+* GitHub callback URL → `http://localhost:8000/auth/callback/github`
+
+---
+
+## Production Notes
+
+* Put the app behind a reverse proxy/ingress with HTTPS (e.g. Nginx, Traefik, or your cloud LB).
+* Use a managed Postgres (or persistent volumes with backups).
+* Set a strong `SECRET_KEY` and rotate if leaked.
+* Consider adding: CSRF protection (Flask-WTF), rate limiting, structured logging, metrics, background jobs for heavy tasks, content moderation queues, and object storage (S3/GCS) if you add media uploads.
+
+---
+
+Happy shipping! 🚀 If anything in this README doesn’t work on your machine, open an issue with the exact logs and I’ll refine the steps.
+

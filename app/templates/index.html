@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<section class="search-bar card">
+  <form method="get" action="{{ url_for('tips.index') }}" class="row gap">
+    <input type="text" name="q" placeholder="Search tips..." value="{{ q }}">
+    <select name="category"><option value="">All categories</option>{% for c in categories %}<option value="{{ c }}" {% if c==category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    <input type="text" name="tag" placeholder="Tag (optional)" value="{{ tag }}"><button type="submit">Search</button>
+  </form></section>
+<div class="grid"><section class="col-2 card"><h2>Latest tips</h2>
+{% for t in tips %}<article class="tip">
+  <form action="{{ url_for('tips.vote', tip_id=t.id) }}" method="post" class="vote"><button title="Helpful">👍</button><div class="count">{{ t.votes|length }}</div></form>
+  <div class="tip-body"><h3><a href="{{ url_for('tips.detail', slug=t.slug) }}">{{ t.title }}</a></h3>
+    <div class="meta"><span>{{ (t.created_at).strftime('%Y-%m-%d %H:%M') }}</span>{% if t.category %}<span class="badge">{{ t.category }}</span>{% endif %}</div>
+    <p>{{ t.content }}</p></div></article>{% else %}<p>No tips yet.</p>{% endfor %}
+</section><aside class="col-1 card"><h2>Top in last 24h</h2>
+{% for t in top_24 %}<div class="top-item"><div class="votes">👍 {{ t.votes|length }}</div> <a href="{{ url_for('tips.detail', slug=t.slug) }}">{{ t.title }}</a></div>{% else %}<div class="small">No activity yet.</div>{% endfor %}
+</aside></div>{% endblock %}
